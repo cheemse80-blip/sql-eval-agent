@@ -1,0 +1,170 @@
+[
+  {
+    "id": "Q01",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "统计每个大区（region）的门店数量，按门店数量降序、大区升序排列。",
+    "gold_sql": "SELECT region, COUNT(*) AS store_count FROM dim_stores GROUP BY region ORDER BY store_count DESC, region ASC"
+  },
+  {
+    "id": "Q02",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "统计每个商品一级品类（category）下当前在售（is_active = TRUE）的商品数量，按数量降序、品类升序排列。",
+    "gold_sql": "SELECT category, COUNT(*) AS active_product_count FROM dim_products WHERE is_active = TRUE GROUP BY category ORDER BY active_product_count DESC, category ASC"
+  },
+  {
+    "id": "Q03",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "统计各会员等级（tier）的正式会员人数（剔除内部测试账号），按人数降序排列。",
+    "gold_sql": "SELECT tier, COUNT(*) AS member_count FROM dim_members WHERE is_test_account = FALSE GROUP BY tier ORDER BY member_count DESC"
+  },
+  {
+    "id": "Q04",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "统计 2025 年全年各个下单渠道（channel）的有效订单数，按有效订单数降序排列。",
+    "gold_sql": "SELECT o.channel, COUNT(DISTINCT o.order_id) AS valid_orders FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY o.channel ORDER BY valid_orders DESC"
+  },
+  {
+    "id": "Q05",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "统计 2025 年全年各支付方式（payment_method）的有效订单数和净营收，按净营收降序排列。",
+    "gold_sql": "SELECT o.payment_method, COUNT(DISTINCT o.order_id) AS valid_orders, ROUND(SUM(o.paid_amount), 2) AS net_revenue FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY o.payment_method ORDER BY net_revenue DESC"
+  },
+  {
+    "id": "Q06",
+    "category": "basic",
+    "difficulty": "easy",
+    "question": "查询 2025 年单笔实付金额最高的前 5 笔有效订单，返回 order_id、channel、paid_amount。",
+    "gold_sql": "SELECT o.order_id, o.channel, ROUND(o.paid_amount, 2) AS paid_amount FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE ORDER BY o.paid_amount DESC, o.order_id ASC LIMIT 5"
+  },
+  {
+    "id": "Q07",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "统计 2025 年各大区（region）的净营收和有效订单数，按净营收降序排列。",
+    "gold_sql": "SELECT s.region, ROUND(SUM(o.paid_amount), 2) AS net_revenue, COUNT(DISTINCT o.order_id) AS valid_orders FROM fact_orders o JOIN dim_stores s ON o.store_id = s.store_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY s.region ORDER BY net_revenue DESC"
+  },
+  {
+    "id": "Q08",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "统计 2025 年各门店类型（store_type）的净营收和客单价，按客单价降序排列。",
+    "gold_sql": "SELECT s.store_type, ROUND(SUM(o.paid_amount), 2) AS net_revenue, ROUND(SUM(o.paid_amount) / NULLIF(COUNT(DISTINCT o.order_id), 0), 2) AS aov FROM fact_orders o JOIN dim_stores s ON o.store_id = s.store_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY s.store_type ORDER BY aov DESC"
+  },
+  {
+    "id": "Q09",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "统计 2025 年各商品品类（category）的净营收和总销量（quantity 之和），按净营收降序排列。",
+    "gold_sql": "SELECT p.category, ROUND(SUM(oi.line_paid_amount), 2) AS net_revenue, SUM(oi.quantity) AS total_quantity FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY p.category ORDER BY net_revenue DESC"
+  },
+  {
+    "id": "Q10",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "查询 2025 年净营收排名前 5 的商品品牌（brand），返回 brand 和净营收。",
+    "gold_sql": "SELECT p.brand, ROUND(SUM(oi.line_paid_amount), 2) AS net_revenue FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY p.brand ORDER BY net_revenue DESC LIMIT 5"
+  },
+  {
+    "id": "Q11",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "统计 2025 年净营收排名前 5 的城市（city），返回 city、有效订单数和净营收。",
+    "gold_sql": "SELECT s.city, COUNT(DISTINCT o.order_id) AS valid_orders, ROUND(SUM(o.paid_amount), 2) AS net_revenue FROM fact_orders o JOIN dim_stores s ON o.store_id = s.store_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY s.city ORDER BY net_revenue DESC LIMIT 5"
+  },
+  {
+    "id": "Q12",
+    "category": "multi_join",
+    "difficulty": "medium",
+    "question": "统计 2025 年各会员等级（tier）的会员净营收与有效订单数（仅限正式会员订单），按净营收降序排列。",
+    "gold_sql": "SELECT m.tier, ROUND(SUM(o.paid_amount), 2) AS net_revenue, COUNT(DISTINCT o.order_id) AS valid_orders FROM fact_orders o JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND m.is_test_account = FALSE GROUP BY m.tier ORDER BY net_revenue DESC"
+  },
+  {
+    "id": "Q13",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "计算 2025 年全年的 GMV 和净营收（返回一行两列：gmv, net_revenue）。",
+    "gold_sql": "SELECT ROUND(SUM(CASE WHEN o.order_status IN ('completed', 'refunded') THEN o.gross_amount ELSE 0 END), 2) AS gmv, ROUND(SUM(CASE WHEN o.order_status = 'completed' THEN o.paid_amount ELSE 0 END), 2) AS net_revenue FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE COALESCE(m.is_test_account, FALSE) = FALSE"
+  },
+  {
+    "id": "Q14",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "统计 2025 年各下单渠道（channel）的退单率（refund_rate），按退单率降序排列。",
+    "gold_sql": "SELECT o.channel, ROUND(COUNT(DISTINCT CASE WHEN o.order_status = 'refunded' THEN o.order_id END) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN o.order_status IN ('completed', 'refunded') THEN o.order_id END), 0), 4) AS refund_rate FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY o.channel ORDER BY refund_rate DESC"
+  },
+  {
+    "id": "Q15",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "统计 2025 年各商品品类（category）的毛利额（gross_profit）和毛利率（gross_margin），按毛利率降序排列。",
+    "gold_sql": "SELECT p.category, ROUND(SUM(oi.line_paid_amount - oi.line_cost), 2) AS gross_profit, ROUND(SUM(oi.line_paid_amount - oi.line_cost) / NULLIF(SUM(oi.line_paid_amount), 0), 4) AS gross_margin FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY p.category ORDER BY gross_margin DESC"
+  },
+  {
+    "id": "Q16",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "对比 2025 年“会员订单”与“散客订单”的有效订单数和净营收（customer_type 为 '会员' 或 '散客'），按净营收降序排列。",
+    "gold_sql": "SELECT CASE WHEN o.member_id IS NULL THEN '散客' ELSE '会员' END AS customer_type, COUNT(DISTINCT o.order_id) AS valid_orders, ROUND(SUM(o.paid_amount), 2) AS net_revenue FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY customer_type ORDER BY net_revenue DESC"
+  },
+  {
+    "id": "Q17",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "统计 2025 年华南大区各门店（store_name）的 GMV 与退单率，按 GMV 降序排列。",
+    "gold_sql": "SELECT s.store_name, ROUND(SUM(CASE WHEN o.order_status IN ('completed', 'refunded') THEN o.gross_amount ELSE 0 END), 2) AS gmv, ROUND(COUNT(DISTINCT CASE WHEN o.order_status = 'refunded' THEN o.order_id END) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN o.order_status IN ('completed', 'refunded') THEN o.order_id END), 0), 4) AS refund_rate FROM fact_orders o JOIN dim_stores s ON o.store_id = s.store_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE s.region = '华南' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY s.store_name ORDER BY gmv DESC"
+  },
+  {
+    "id": "Q18",
+    "category": "metric_trap",
+    "difficulty": "hard",
+    "question": "统计 2025 年不同注册渠道（register_channel）正式会员的客单价（仅统计有效订单），按客单价降序排列。",
+    "gold_sql": "SELECT m.register_channel, ROUND(SUM(o.paid_amount) / NULLIF(COUNT(DISTINCT o.order_id), 0), 2) AS aov FROM fact_orders o JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND m.is_test_account = FALSE GROUP BY m.register_channel ORDER BY aov DESC"
+  },
+  {
+    "id": "Q19",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "统计 2025 年每月的净营收（month 格式 YYYY-MM）以及环比增长率（mom_growth，保留 4 位小数，首月为 NULL），按月份升序排列。",
+    "gold_sql": "WITH monthly AS (SELECT strftime(o.order_time, '%Y-%m') AS month, ROUND(SUM(o.paid_amount), 2) AS net_revenue FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY 1) SELECT month, net_revenue, ROUND((net_revenue - LAG(net_revenue) OVER (ORDER BY month)) / NULLIF(LAG(net_revenue) OVER (ORDER BY month), 0), 4) AS mom_growth FROM monthly ORDER BY month ASC"
+  },
+  {
+    "id": "Q20",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "找出 2025 年每个商品品类（category）中净营收排名第 1 的品牌（brand），返回 category、brand、net_revenue，按 category 升序排列。",
+    "gold_sql": "WITH brand_rev AS (SELECT p.category, p.brand, ROUND(SUM(oi.line_paid_amount), 2) AS net_revenue, ROW_NUMBER() OVER (PARTITION BY p.category ORDER BY SUM(oi.line_paid_amount) DESC) AS rn FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY p.category, p.brand) SELECT category, brand, net_revenue FROM brand_rev WHERE rn = 1 ORDER BY category ASC"
+  },
+  {
+    "id": "Q21",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "统计 2025 年各月份（month）的当月净营收及年初至今累计净营收（cumulative_net_revenue），按月份升序排列。",
+    "gold_sql": "WITH monthly AS (SELECT strftime(o.order_time, '%Y-%m') AS month, ROUND(SUM(o.paid_amount), 2) AS net_revenue FROM fact_orders o LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY 1) SELECT month, net_revenue, ROUND(SUM(net_revenue) OVER (ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS cumulative_net_revenue FROM monthly ORDER BY month ASC"
+  },
+  {
+    "id": "Q22",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "统计 2025 年复购会员数（有效订单数 >= 2 的正式会员人数）及其占当年有消费正式会员总数的复购率（repurchase_rate，保留 4 位小数）。",
+    "gold_sql": "WITH member_orders AS (SELECT o.member_id, COUNT(DISTINCT o.order_id) AS cnt FROM fact_orders o JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND m.is_test_account = FALSE GROUP BY o.member_id) SELECT COUNT(CASE WHEN cnt >= 2 THEN 1 END) AS repurchase_members, ROUND(COUNT(CASE WHEN cnt >= 2 THEN 1 END) * 1.0 / NULLIF(COUNT(*), 0), 4) AS repurchase_rate FROM member_orders"
+  },
+  {
+    "id": "Q23",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "找出 2025 年每个大区（region）中净营收排名前 2 的门店（store_name），返回 region、store_name、net_revenue、rnk，按 region 升序、rnk 升序排列。",
+    "gold_sql": "WITH store_rev AS (SELECT s.region, s.store_name, ROUND(SUM(o.paid_amount), 2) AS net_revenue, ROW_NUMBER() OVER (PARTITION BY s.region ORDER BY SUM(o.paid_amount) DESC) AS rnk FROM fact_orders o JOIN dim_stores s ON o.store_id = s.store_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY s.region, s.store_name) SELECT region, store_name, net_revenue, rnk FROM store_rev WHERE rnk <= 2 ORDER BY region ASC, rnk ASC"
+  },
+  {
+    "id": "Q24",
+    "category": "window_advanced",
+    "difficulty": "hard",
+    "question": "统计 2025 年各商品品类（category）在“黑金”和“金卡”高价值正式会员中的净营收占比（high_tier_share = 该品类高价值正式会员净营收 / 该品类总净营收，保留 4 位小数），按占比降序排列。",
+    "gold_sql": "SELECT p.category, ROUND(SUM(CASE WHEN m.tier IN ('黑金', '金卡') THEN oi.line_paid_amount ELSE 0 END) / NULLIF(SUM(oi.line_paid_amount), 0), 4) AS high_tier_share FROM fact_order_items oi JOIN fact_orders o ON oi.order_id = o.order_id JOIN dim_products p ON oi.product_id = p.product_id LEFT JOIN dim_members m ON o.member_id = m.member_id WHERE o.order_status = 'completed' AND COALESCE(m.is_test_account, FALSE) = FALSE GROUP BY p.category ORDER BY high_tier_share DESC"
+  }
+]

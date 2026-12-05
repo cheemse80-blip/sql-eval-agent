@@ -1,0 +1,121 @@
+# 零售数仓业务语义层 (Semantic Layer)
+# 用于向 Text-to-SQL Agent 提供标准化表关系、指标口径与防坑规则
+
+database:
+  name: retail_dw
+  dialect: DuckDB SQL
+  time_range: "2025-01-01 至 2025-12-31"
+
+global_rules:
+  - "【极其重要】所有正式业务统计必须剔除内部测试账号订单：通过 LEFT JOIN dim_members m ON o.member_id = m.member_id 后，增加条件 COALESCE(m.is_test_account, FALSE) = FALSE（注意不能用 INNER JOIN，否则会误删散客订单，散客的 member_id 为 NULL）。"
+  - "仅当题目明确要求统计“会员订单/会员消费/按会员等级/按注册渠道”时，才过滤 o.member_id IS NOT NULL（同时仍需 m.is_test_account = FALSE）。"
+  - "金额类指标统一保留 2 位小数 ROUND(..., 2)；比率类指标（如毛利率、退单率、占比）返回小数形式（如 0.3512，保留 4 位小数 ROUND(..., 4)），不要乘 100。"
+  - "按月统计请使用 strftime(o.order_time, '%Y-%m') AS month。"
+
+metrics:
+  GMV:
+    aliases: ["成交总额", "商品交易总额", "折前成交额"]
+    definition: "非取消且非待支付订单（order_status IN ('completed', 'refunded')）的折前原价总额 SUM(o.gross_amount)，剔除测试账号。"
+    sql_expression: "ROUND(SUM(o.gross_amount), 2)"
+    required_filters:
+      - "o.order_status IN ('completed', 'refunded')"
+      - "COALESCE(m.is_test_account, FALSE) = FALSE"
+
+  净营收:
+    aliases: ["净销售额", "实付营收", "有效销售额", "Net Revenue"]
+    definition: "仅已完成订单（order_status = 'completed'）的实付金额 SUM(o.paid_amount)（明细粒度用 SUM(oi.line_paid_amount)），剔除退款、取消、待支付及测试账号。"
+    sql_expression: "ROUND(SUM(o.paid_amount), 2)"
+    required_filters:
+      - "o.order_status = 'completed'"
+      - "COALESCE(m.is_test_account, FALSE) = FALSE"
+
+  有效订单数:
+    aliases: ["完成订单数", "成交单量"]
+    definition: "order_status = 'completed' 且非测试账号的去重订单数 COUNT(DISTINCT o.order_id)。"
+
+  客单价:
+    aliases: ["平均订单实付金额", "AOV"]
+    definition: "净营收 / 有效订单数 = ROUND(SUM(o.paid_amount) / NULLIF(COUNT(DISTINCT o.order_id), 0), 2)，仅限 completed 且非测试账号。"
+
+  退单率:
+    aliases: ["退款率", "Refund Rate"]
+    definition: "refunded 订单数 / (completed + refunded 订单数)，分母不含 cancelled 和 pending，且剔除测试账号。"
+    sql_expression: "ROUND(COUNT(DISTINCT CASE WHEN o.order_status = 'refunded' THEN o.order_id END) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN o.order_status IN ('completed', 'refunded') THEN o.order_id END), 0), 4)"
+
+  毛利额:
+    aliases: ["毛利", "Gross Profit"]
+    definition: "仅 completed 且非测试账号订单的明细毛利之和：ROUND(SUM(oi.line_paid_amount - oi.line_cost), 2)。"
+
+  毛利率:
+    aliases: ["Gross Margin"]
+    definition: "总毛利额 / 总净营收（明细粒度）= ROUND(SUM(oi.line_paid_amount - oi.line_cost) / NULLIF(SUM(oi.line_paid_amount), 0), 4)。严禁使用 AVG((line_paid_amount - line_cost)/line_paid_amount)！"
+
+tables:
+  dim_stores:
+    description: "门店维度表，记录 20 家线下门店的基础属性"
+    primary_key: store_id
+    columns:
+      store_id: "门店唯一 ID"
+      store_name: "门店名称"
+      city: "所在城市（如 广州、深圳、上海、北京 等）"
+      region: "所属大区（华南、华东、华北、西南）"
+      store_type: "门店类型（旗舰店、标准店、社区店）"
+      open_date: "开业日期"
+
+  dim_products:
+    description: "商品维度表，记录 80 个 SKU 的品类、品牌、成本与标价"
+    primary_key: product_id
+    columns:
+      product_id: "商品唯一 ID"
+      product_name: "商品名称"
+      category: "商品一级品类（饮品、零食、乳制品、日用百货、生鲜）"
+      brand: "品牌名称"
+      unit_cost: "单位采购成本"
+      list_price: "商品吊牌价"
+      is_active: "当前是否在售（TRUE/FALSE）"
+
+  dim_members:
+    description: "会员维度表，记录 3000 名注册会员属性；含约 2% 内部测试账号"
+    primary_key: member_id
+    columns:
+      member_id: "会员唯一 ID"
+      gender: "性别（M、F，约 5% 为 NULL）"
+      age_group: "年龄段（18-25、26-35、36-45、46+）"
+      tier: "会员等级（普通、银卡、金卡、黑金）"
+      register_date: "注册日期"
+      register_channel: "注册渠道（小程序、门店扫码、App、异业合作）"
+      is_test_account: "是否为内部测试账号（TRUE 表示测试账号，正式业务统计必须剔除）"
+
+  fact_orders:
+    description: "订单事实表（订单粒度），记录 2025 全年约 3 万笔订单"
+    primary_key: order_id
+    foreign_keys:
+      - "store_id -> dim_stores.store_id"
+      - "member_id -> dim_members.member_id (可为 NULL，表示散客)"
+    columns:
+      order_id: "订单唯一 ID"
+      order_time: "下单时间戳（2025 年全年）"
+      store_id: "下单门店 ID"
+      member_id: "下单会员 ID（NULL 表示散客）"
+      channel: "下单渠道（线下门店、小程序自提、外卖配送）"
+      order_status: "订单状态（completed=已完成, refunded=已退款, cancelled=已取消, pending=待支付）"
+      gross_amount: "折前原价总额"
+      discount_amount: "总优惠折扣金额"
+      paid_amount: "实际支付金额（gross_amount - discount_amount）"
+      payment_method: "支付方式（微信、支付宝、储值卡、现金）"
+
+  fact_order_items:
+    description: "订单明细事实表（订单×商品粒度），记录每笔订单购买的具体 SKU、数量、实付额与成本"
+    primary_key: item_id
+    foreign_keys:
+      - "order_id -> fact_orders.order_id"
+      - "product_id -> dim_products.product_id"
+    columns:
+      item_id: "明细行唯一 ID"
+      order_id: "关联订单 ID"
+      product_id: "关联商品 ID"
+      quantity: "购买数量"
+      unit_price: "单价"
+      line_discount: "行折扣金额"
+      line_paid_amount: "行实付金额"
+      line_cost: "行总成本（quantity * unit_cost）"

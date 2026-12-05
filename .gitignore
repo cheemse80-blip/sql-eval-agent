@@ -1,0 +1,21 @@
+# 敏感配置与密钥（严禁提交）
+.env
+*.key
+
+# IDE 与编辑器本地配置
+.idea/
+*.iml
+.vscode/
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# 本地生成的数据库与评测产物
+data/*.duckdb
+data/*.duckdb.wal
+outputs/
+.DS_Store
