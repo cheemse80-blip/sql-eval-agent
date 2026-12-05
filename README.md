@@ -4,7 +4,8 @@
 
 它不仅支持用自然语言直接查询本地数仓，更重要的是提供了一套完整的 **A/B 对照评测闭环**：用执行级结果比对 + **Bootstrap 95% 置信区间** + **精确 McNemar 配对检验** + **Badcase 自动归因**，定量验证你的 Prompt、业务语义层（Semantic Layer）和报错自愈机制到底有没有带来统计显著的提升。
 
----
+---<img width="1342" height="730" alt="image" src="https://github.com/user-attachments/assets/c8aa974d-d8f7-4cea-9383-068d50162dc0" />
+
 
 ## 为什么做这个项目？（真实实测对比）
 
