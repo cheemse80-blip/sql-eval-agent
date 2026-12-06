@@ -1,36 +1,43 @@
 # SQL-Eval-Agent
 
-一个**轻量、开箱即用**的 **Text-to-SQL 数据分析与 A/B 统计学评测项目**（基于 `Python + DuckDB`）。
+一个**轻量、开箱即用、面向生产与评测闭环**的 **Text-to-SQL Data Agent 与 A/B 统计学评测框架**（支持 `DuckDB` 与 `SQLite / BIRD-SQL` 双引擎）。
 
-它不仅支持用自然语言直接查询本地数仓，更重要的是提供了一套完整的 **A/B 对照评测闭环**：用执行级结果比对 + **Bootstrap 95% 置信区间** + **精确 McNemar 配对检验** + **Badcase 自动归因**，定量验证你的 Prompt、业务语义层（Semantic Layer）和报错自愈机制到底有没有带来统计显著的提升。
+融合 AI 数据工程与统计学评测两大核心能力：
+- **上游（数据工程与上下文检索）**：自动 Schema 画像（空值率、低基数枚举值、高基数格式样例值）+ 业务语义层（`semantic_layer.yaml`）+ **动态多表 Schema Linking（BM25 + 枚举值精准加权 + 外键无向图 BFS 自动补齐桥接表）**；
+- **中游（工业级 Agent 护栏）**：基于 **`sqlglot` 的 SQL AST 静态解析拦截**（禁止多语句与写操作、执行前表名幻觉检测、表级血缘提取）+ **执行报错与空结果双触发自愈反思（Self-Correction）**；
+- **下游（统计学 A/B 评测与 EDD 闭环）**：列顺序无关的执行级结果集比对（EX）+ **Bootstrap 95% 置信区间** + **精确 McNemar 配对检验** + **6 类 Badcase 自动归因** + **单文件交互式 HTML 报告**。
 
 ---
 
-## 为什么做这个项目？（真实实测对比）
+## 实测战绩（基于 `deepseek-chat` 真实 API 跑分）
 
-在真实企业数仓里，Text-to-SQL 最大的坑往往**不是 SQL 语法报错，而是“SQL 能跑通，但业务口径全算错”**（比如漏剔除内部测试账号、把散客 `NULL` 给 `INNER JOIN` 掉了、混淆 GMV 与净营收、算毛利率错用 `AVG`）。
+### 1. 跨 4 域真实多表基准：BIRD-SQL Mini-Dev（39 张真实业务表，60 道官方难题）
 
-以下是在本项目 24 道分层零售数仓评测题上，使用 **`deepseek-chat`** 实测的 A/B 对比结果：
+| 评测指标 | Baseline（全量原始 DDL） | Agent Linked（动态召回 + 样例值 + AST + 自愈） | 变化 / 统计结论 |
+| :--- | :---: | :---: | :---: |
+| **执行准确率 (EX)** | **40.0%** (24/60) | **71.7%** (43/60) | **+31.7 pp** |
+| **95% Bootstrap 置信区间** | `[28.3%, 51.7%]` | `[60.0%, 83.3%]` | 区间完全分离 |
+| **McNemar 精确配对检验** | — | 逆转 **+22** / 退步 **-3** | **$p = 0.00016$（高度显著）** |
+| **平均单题耗时 / 60 题总成本** | 1.38s / ¥0.08 | **0.52s** / ¥0.24 | 更快、低成本 |
 
-| 评测指标 | Baseline（仅原始 DDL） | Agent（语义层 + 数据画像 + 自愈） | 变化 / 统计结论 |
+**各业务域拆解**：
+
+| 真实数据库 | 表数 | 表级召回率 | 上下文压缩 | Baseline | Agent Linked | 提升 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `formula_1`（F1 赛事） | 13 | **96.8%** | -50.9% | 20.0% | **73.3%** | **+53.3 pp** |
+| `financial`（银行金融风控） | 8 | **94.1%** | -40.9% | 26.7% | **66.7%** | **+40.0 pp** |
+| `codebase_community`（技术社区） | 8 | **92.6%** | -34.9% | 46.7% | **80.0%** | **+33.3 pp** |
+| `superhero`（属性关系网） | 10 | **97.8%** | -28.2% | 66.7% | **66.7%** | +0.0 pp |
+
+### 2. 企业口径陷阱数仓：DuckDB 仿真零售数仓（5 张表、9.4 万行，24 道分层题）
+
+| 评测指标 | Baseline（仅原始 DDL） | Agent（语义层 + 数据画像 + AST 自愈） | 变化 / 统计结论 |
 | :--- | :---: | :---: | :---: |
 | **SQL 可执行率** | 100.0% | 100.0% | 语法均无报错 |
 | **执行准确率 (EX)** | **25.0%** (6/24) | **100.0%** (24/24) | **+75.0 pp** |
-| **95% Bootstrap 置信区间** | `[8.3%, 41.7%]` | `[100.0%, 100.0%]` | 无重叠 |
-| **McNemar 配对检验** | — | 逆转 +18 / 退步 0 | **$p = 0.00001$（高度显著）** |
-| **单题平均耗时** | 0.72s | 0.76s | 几乎无额外延迟 |
-| **24 题全量估算成本** | ¥0.0385 | ¥0.1372 | 约 1 毛 4 分钱 |
+| **McNemar 精确配对检验** | — | 逆转 **+18** / 退步 **0** | **$p = 0.00001$（高度显著）** |
 
-> Baseline 失败的 18 道题中，有 **15 题属于 `metric_definition_error`（SQL 跑通了但口径算错）**——这正是业务语义层与执行级评测的价值所在。
-
----
-
-## 核心特性
-
-* **零配置本地数仓**：内置 `scripts/build_db.py`，3 秒生成 5 张表、9.4 万+ 行高仿真零售 DuckDB 数仓（内置测试账号、散客空值、多状态订单等真实业务场景），无需搭建 MySQL / Hive / Docker。
-* **一键自然语言查数**：通过 `scripts/ask.py` 在终端用中文提问，自动生成只读 DuckDB SQL 并美化输出查询结果。
-* **开箱即用的 A/B 评测闭环**：同时运行 `baseline` 与 `agent` 两组对照，按**查询结果集等价**判分（忽略列别名、兼容浮点容差与 NULL），自动完成 6 类错误归因，并生成**单文件交互式 HTML 报告**（支持按逆转/退步/陷阱题筛选并展开对比 SQL）。
-* **多模型兼容**：基于标准 OpenAI SDK，无缝支持 DeepSeek、通义千问、硅基流动、OpenAI 或本地 Ollama。
+> Baseline 失败的 18 题中，有 **15 题属于“SQL 能跑通但业务口径算错”**（如漏剔除内部测试账号、把散客 `NULL` 给 `INNER JOIN` 掉、混淆 GMV 与净营收等）。
 
 ---
 
@@ -38,19 +45,23 @@
 
 ```text
 ├── config/
-│   └── semantic_layer.yaml      # 【核心配置】业务语义层：表关系、字段中文含义、官方指标口径、防坑规则
+│   └── semantic_layer.yaml      # 业务语义层：表关系、字段中文含义、官方指标口径、防坑规则
 ├── data/
-│   └── benchmark.json           # 24 道分层评测题（basic / multi_join / metric_trap / window_advanced）与 Gold SQL
+│   └── benchmark.json           # 24 道分层零售数仓评测题与 Gold SQL
 ├── scripts/
-│   ├── build_db.py              # 一键生成 DuckDB 仿真零售数仓（data/retail_dw.duckdb）
-│   ├── verify_benchmark.py      # 校验 24 条 Gold SQL 在 DuckDB 中的可执行性
+│   ├── build_db.py              # 一键生成 DuckDB 仿真零售数仓（5 表 9.4 万行）
+│   ├── verify_benchmark.py      # 校验 Gold SQL 在 DuckDB 中的可执行性
 │   ├── ask.py                   # 命令行自然语言查数入口
-│   └── run_eval.py              # 一键运行 A/B 统计学评测并生成 HTML 报告
+│   ├── run_eval.py              # 零售数仓 A/B 统计学评测与 HTML 报告
+│   ├── setup_bird.py            # 一键下载解压官方 BIRD-SQL Mini-Dev（11 库 75 表 500 题）
+│   └── run_bird_eval.py         # BIRD-SQL 单库 / 跨多库 Schema Linking 与 A/B 统计学评测
 ├── src/
-│   ├── schema_profiler.py       # 自动扫描 DuckDB 表结构、行数、空值率、低基数枚举值并拼接语义层
-│   ├── sql_agent.py             # Text-to-SQL Agent 核心逻辑（System Prompt 定义、只读拦截、报错自愈）
-│   ├── evaluator.py             # 结果集等价比对、Badcase 归因、Bootstrap 置信区间、McNemar 检验
-│   └── report.py                # 交互式单文件 HTML 报告生成器（离线可直接打开）
+│   ├── schema_profiler.py       # DuckDB 自动画像与语义层上下文构建
+│   ├── schema_linker.py         # 动态多表 Schema Linking（BM25 + 枚举/样例值 + 外键图 BFS）
+│   ├── sql_guard.py             # 基于 sqlglot 的 SQL AST 安全护栏、幻觉拦截与血缘解析
+│   ├── sql_agent.py             # Text-to-SQL Agent（双引擎、System Prompt、报错/空结果自愈）
+│   ├── evaluator.py             # 列顺序无关结果集比对、6 类错误归因、Bootstrap CI、McNemar 检验
+│   └── report.py                # 单文件交互式 HTML 评测报告生成器（离线可直接打开）
 ├── .env.example                 # API Key 环境变量模板
 └── requirements.txt             # Python 依赖清单
 ```
@@ -59,21 +70,15 @@
 
 ## 快速开始
 
-### 1. 安装依赖并生成本地数据库
+### 1. 安装依赖
 ```bash
 git clone https://github.com/cheemse80-blip/sql-eval-agent.git
 cd sql-eval-agent
 pip install -r requirements.txt
-
-# 生成 5 张表、9.4 万+ 行仿真零售数仓（data/retail_dw.duckdb）
-python scripts/build_db.py
-
-# （可选）校验 24 道标准答案 Gold SQL 是否全部通过
-python scripts/verify_benchmark.py
 ```
 
 ### 2. 配置 API Key（在哪里配置？）
-在项目根目录复制 `.env.example` 为 `.env`，填入你的 API Key（`.env` 已在 `.gitignore` 中被忽略，不会被提交到 GitHub）：
+在项目根目录复制 `.env.example` 为 `.env`，填入你的 API Key（`.env` 已在 `.gitignore` 中被忽略，不会被提交）：
 
 ```env
 # DeepSeek 示例（默认）
@@ -82,49 +87,50 @@ OPENAI_BASE_URL=https://api.deepseek.com/v1
 LLM_MODEL=deepseek-chat
 ```
 
-**切换其他模型服务商示例**：
-* **通义千问（DashScope）**：`OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1`，`LLM_MODEL=qwen-plus`
+同样兼容任意 OpenAI 格式接口：
+* **通义千问**：`OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1`，`LLM_MODEL=qwen-plus`
 * **OpenAI**：`OPENAI_BASE_URL=https://api.openai.com/v1`，`LLM_MODEL=gpt-4o-mini`
 * **本地 Ollama**：`OPENAI_API_KEY=ollama`，`OPENAI_BASE_URL=http://localhost:11434/v1`，`LLM_MODEL=qwen2.5:14b`
 
-> 代码会自动在 `src/sql_agent.py` 中的 `load_dotenv_file()` 加载根目录的 `.env` 文件，也支持直接通过系统环境变量传入。
-
-### 3. 命令行自然语言查数
+### 3. 运行零售数仓（DuckDB）查数与 A/B 评测
 ```bash
-# Agent 模式（注入业务语义层 + 数据画像 + 只读校验 + 报错自愈）
+# 生成本地 DuckDB 仿真零售数仓
+python scripts/build_db.py
+
+# 命令行自然语言查数
 python scripts/ask.py "统计 2025 年各商品品类的毛利额和毛利率"
-
-# Baseline 模式（仅原始表结构，方便直观对比差异）
 python scripts/ask.py "计算 2025 年全年的 GMV 和净营收" --mode baseline
-```
 
-### 4. 一键运行 A/B 统计学评测
-```bash
-# ① 离线模拟模式（不消耗 API，直接体验评测流程与 HTML 报告）
+# 跑 A/B 统计学评测（--mock 为离线模拟模式，去掉即调用真实 API）
 python scripts/run_eval.py --mock
-
-# ② 真实 API 小规模试跑（先跑前 5 题）
-python scripts/run_eval.py --limit 5
-
-# ③ 真实 API 全量 24 题 A/B 评测
 python scripts/run_eval.py
 ```
-运行结束后，用浏览器直接打开生成的 `outputs/eval_report.html` 即可查看交互式评测与归因报告。
+
+### 4. 运行 BIRD-SQL 多表真实基准评测（11 库 75 表 500 题）
+```bash
+# 一键下载并解压官方 BIRD Mini-Dev 数据集到 data/bird/
+python scripts/setup_bird.py
+
+# 零 API 消耗：测试全部 11 库（75 张表）的 Schema Linking 召回率与上下文压缩率
+python scripts/run_bird_eval.py --dbs all --per-db 0 --linking-only
+
+# 跨 4 大多表业务域联合 A/B 实测（39 张表，共 60 题，生成 outputs/bird_multi_4dbs_report.html）
+python scripts/run_bird_eval.py --dbs formula_1,superhero,financial,codebase_community --per-db 15
+```
 
 ---
 
 ## 自定义指南：System Prompt 与语义层在哪里定义？
 
-如果你想把这套框架改造成你自己的 Prompt 策略或接入自己的业务数据库，只需关注以下 3 个文件：
-
 1. **System Prompt 在哪里定义？**
-   * 位于 **`src/sql_agent.py`** 的 `TextToSQLAgent._build_system_prompt(self, mode)` 方法中：
-     * `mode == "baseline"`：仅将 `src/schema_profiler.py` 生成的原始表名与字段名（DDL）拼入 System Prompt。
-     * `mode == "agent"`：将**全局业务口径 + 官方指标定义 + 表结构与数据画像（空值率、低基数枚举值）**拼入 System Prompt，并在执行报错时将 DuckDB 报错信息回传给模型触发自愈重试（默认最多 2 次，可在 `run(..., max_retries=2)` 调整）。
-2. **业务字段含义与指标口径在哪里维护？**
-   * 位于 **`config/semantic_layer.yaml`**。直接修改其中的 `global_rules`（全局防坑规则）、`metrics`（指标公式与过滤条件）和 `tables`（表与字段说明）即可，无需改代码。
-3. **如何自定义你自己的 A/B 评测题？**
-   * 编辑 **`data/benchmark.json`**，按 `{"id", "category", "difficulty", "question", "gold_sql"}` 格式增删题目，然后运行 `python scripts/verify_benchmark.py` 确认每条 `gold_sql` 在 DuckDB 可正常执行即可。
+   * 位于 **`src/sql_agent.py`** 的 `TextToSQLAgent._build_system_prompt()` 方法：
+     * `baseline` 模式：仅注入原始表结构（DDL）。
+     * `agent` / `agent_linked` 模式：注入业务口径/领域知识 + 数据画像（枚举值 & 高基数样例值），并开启严格列返回约束、AST 护栏与报错/空结果自愈重试。
+2. **SQL AST 安全护栏与动态 Schema Linking 在哪里？**
+   * `src/sql_guard.py`：基于 `sqlglot` 解析 AST，负责只读校验、多语句拦截、执行前表名幻觉拦截与表级血缘解析。
+   * `src/schema_linker.py`：负责 BM25 + 枚举值加权召回 Top-K 种子表，并用外键图 BFS 自动补齐桥接表。
+3. **如何接入你自己的业务口径与评测题？**
+   * 修改 `config/semantic_layer.yaml` 维护表关系和指标定义，修改 `data/benchmark.json` 增删评测题，运行 `python scripts/verify_benchmark.py` 验证即可。
 
 ---
 

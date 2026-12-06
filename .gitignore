@@ -17,5 +17,6 @@ venv/
 # 本地生成的数据库与评测产物
 data/*.duckdb
 data/*.duckdb.wal
+data/bird/
 outputs/
 .DS_Store

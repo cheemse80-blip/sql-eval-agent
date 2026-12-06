@@ -16,6 +16,9 @@ CAT_LABELS = {
     "multi_join": "多表关联 (Multi-Join)",
     "metric_trap": "业务口径陷阱 (Metric Trap)",
     "window_advanced": "窗口与进阶分析 (Window)",
+    "simple": "简单题 (Simple)",
+    "moderate": "中等题 (Moderate)",
+    "challenging": "困难题 (Challenging)",
 }
 
 ERR_LABELS = {
@@ -49,9 +52,11 @@ def generate_html_report(
 
     # 类别对比条形图 HTML
     cat_rows_html = []
-    for cat in ["basic", "multi_join", "metric_trap", "window_advanced"]:
-        if cat not in summary["by_category"]:
-            continue
+    preferred_order = ["basic", "multi_join", "metric_trap", "window_advanced", "simple", "moderate", "challenging"]
+    ordered_cats = [c for c in preferred_order if c in summary["by_category"]] + [
+        c for c in summary["by_category"] if c not in preferred_order
+    ]
+    for cat in ordered_cats:
         info = summary["by_category"][cat]
         label = CAT_LABELS.get(cat, cat)
         b_w = info["baseline_acc"] * 100

@@ -44,10 +44,19 @@ def _cells_equal(a: Any, b: Any, abs_tol: float = 0.02, rel_tol: float = 1e-3) -
     return na == nb
 
 
+def _columns_equal(col_a: pd.Series, col_b: pd.Series) -> bool:
+    for a, b in zip(col_a.tolist(), col_b.tolist()):
+        if not _cells_equal(a, b):
+            return False
+    return True
+
+
 def compare_dataframes(gold_df: pd.DataFrame, pred_df: pd.DataFrame | None) -> tuple[bool, str]:
     """
     比对标准答案 DataFrame 与预测 DataFrame 是否结果等价。
-    不强制要求列别名完全一致，按行/列位置与数值容差比对。
+    1. 忽略列别名差异；
+    2. 兼容浮点容差与 NaN/None；
+    3. 兼容列顺序置换（只要每列值集合一一对应即可通过，避免因 SELECT 列顺序不同误杀）。
     """
     if pred_df is None:
         return False, "no_dataframe"
@@ -56,8 +65,8 @@ def compare_dataframes(gold_df: pd.DataFrame, pred_df: pd.DataFrame | None) -> t
     if pred_df.shape != gold_df.shape:
         return False, f"shape_mismatch: expected {gold_df.shape}, got {pred_df.shape}"
 
-    # 逐行逐列比对（保留排序语义，因为评测题均明确指定了 ORDER BY）
     n_rows, n_cols = gold_df.shape
+    # 先尝试按列位置直接比对
     mismatches = []
     for r in range(n_rows):
         for c in range(n_cols):
@@ -72,6 +81,25 @@ def compare_dataframes(gold_df: pd.DataFrame, pred_df: pd.DataFrame | None) -> t
 
     if not mismatches:
         return True, "exact_match"
+
+    # 若多列位置可能互换，尝试列顺序无关的一一贪心匹配
+    if n_cols >= 2:
+        used_pred_cols: set[int] = set()
+        all_matched = True
+        for gc in range(n_cols):
+            found = False
+            for pc in range(n_cols):
+                if pc in used_pred_cols:
+                    continue
+                if _columns_equal(gold_df.iloc[:, gc], pred_df.iloc[:, pc]):
+                    used_pred_cols.add(pc)
+                    found = True
+                    break
+            if not found:
+                all_matched = False
+                break
+        if all_matched:
+            return True, "col_order_invariant_match"
 
     sample = "; ".join(f"row{r}[col{c}]: gold={gv} vs pred={pv}" for r, c, gv, pv in mismatches)
     return False, f"value_mismatch: {sample}"
