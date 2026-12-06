@@ -9,6 +9,9 @@
 
 ---
 
+<img width="1342" height="730" alt="SQL-Eval-Agent 交互式评测报告预览" src="https://github.com/user-attachments/assets/c8aa974d-d8f7-4cea-9383-068d50162dc0" />
+
+
 ## 实测战绩（基于 `deepseek-chat` 真实 API 跑分）
 
 ### 1. 跨 4 域真实多表基准：BIRD-SQL Mini-Dev（39 张真实业务表，60 道官方难题）
